@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { imagesApi } from '@/api/images';
 import ImageDisplay from './ImageDisplay';
+import ImageSelector from './ImageSelector';
 
 interface ImageUploadProps {
   tenantId: string;
@@ -28,6 +29,7 @@ export default function ImageUpload({
   const [preview, setPreview] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState('');
+  const [showImageSelector, setShowImageSelector] = useState(false);
 
   const uploadMutation = useMutation({
     mutationFn: (file: File) => imagesApi.upload(file, { tenantId, siteId }),
@@ -102,6 +104,12 @@ export default function ImageUpload({
       setPreview(null);
       onImageRemoved();
     }
+  };
+
+  const handleSelectExisting = (imageId: string) => {
+    setError('');
+    setPreview(null);
+    onImageUploaded(imageId);
   };
 
   return (
@@ -181,6 +189,27 @@ export default function ImageUpload({
       {/* Error Message */}
       {error && (
         <div className="text-sm text-red-600">{error}</div>
+      )}
+
+      {/* Select from Library Option */}
+      <div className="text-center">
+        <button
+          type="button"
+          onClick={() => setShowImageSelector(true)}
+          className="text-xs text-gray-500 hover:text-gray-700 underline"
+        >
+          or select from library
+        </button>
+      </div>
+
+      {/* Image Selector Modal */}
+      {showImageSelector && (
+        <ImageSelector
+          tenantId={tenantId}
+          siteId={siteId}
+          onSelect={handleSelectExisting}
+          onClose={() => setShowImageSelector(false)}
+        />
       )}
     </div>
   );
