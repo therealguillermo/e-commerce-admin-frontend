@@ -9,6 +9,10 @@ export interface CreateProductRequest {
   status?: 'draft' | 'active' | 'archived';
   categoryId?: string;
   mainImageId?: string | null;
+  priceAmountCents: number;
+  currencyCode?: string;
+  sku: string;
+  initialQuantity?: number;
 }
 
 export interface UpdateProductRequest {
@@ -18,6 +22,9 @@ export interface UpdateProductRequest {
   status?: 'draft' | 'active' | 'archived';
   categoryId?: string;
   mainImageId?: string | null;
+  priceAmountCents?: number;
+  currencyCode?: string;
+  sku?: string;
 }
 
 export interface GetProductsParams {

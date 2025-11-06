@@ -23,6 +23,10 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('')
   const [status, setStatus] = useState<'draft' | 'active' | 'archived'>('draft')
   const [mainImageId, setMainImageId] = useState<string | null>(null)
+  const [price, setPrice] = useState('')
+  const [currencyCode, setCurrencyCode] = useState('USD')
+  const [sku, setSku] = useState('')
+  const [initialQuantity, setInitialQuantity] = useState('0')
   const [error, setError] = useState('')
 
   // Fetch categories for dropdown
@@ -40,6 +44,9 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
       setSelectedCategoryId(product.categoryId)
       setStatus(product.status)
       setMainImageId(product.mainImageId || null)
+      setPrice((product.priceAmountCents / 100).toFixed(2))
+      setCurrencyCode(product.currencyCode)
+      setSku(product.sku)
     } else if (categoryId) {
       setSelectedCategoryId(categoryId)
     }
@@ -68,7 +75,7 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { slug?: string; title?: string; description?: string | null; status?: 'draft' | 'active' | 'archived'; categoryId?: string; mainImageId?: string | null } }) =>
+    mutationFn: ({ id, data }: { id: string; data: { slug?: string; title?: string; description?: string | null; status?: 'draft' | 'active' | 'archived'; categoryId?: string; mainImageId?: string | null; priceAmountCents?: number; currencyCode?: string; sku?: string } }) =>
       productsApi.update(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] })
@@ -94,6 +101,19 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
       return
     }
 
+    if (!sku.trim()) {
+      setError('SKU is required')
+      return
+    }
+
+    const priceValue = parseFloat(price)
+    if (isNaN(priceValue) || priceValue < 0) {
+      setError('Price must be a valid number >= 0')
+      return
+    }
+
+    const priceAmountCents = Math.round(priceValue * 100)
+
     if (product) {
       // Update
       updateMutation.mutate({
@@ -105,10 +125,14 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
           status,
           categoryId: selectedCategoryId,
           mainImageId: mainImageId || null,
+          priceAmountCents,
+          currencyCode: currencyCode || 'USD',
+          sku: sku.trim(),
         },
       })
     } else {
-      // Create (include mainImageId if available)
+      // Create
+      const quantityValue = parseInt(initialQuantity) || 0
       createMutation.mutate({
         siteId,
         slug: slug.trim(),
@@ -117,6 +141,10 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
         status,
         categoryId: selectedCategoryId,
         mainImageId: mainImageId || null,
+        priceAmountCents,
+        currencyCode: currencyCode || 'USD',
+        sku: sku.trim(),
+        initialQuantity: quantityValue >= 0 ? quantityValue : 0,
       })
     }
   }
@@ -215,6 +243,84 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
                 <option value="active">Active</option>
                 <option value="archived">Archived</option>
               </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="price" className="block text-sm font-medium text-gray-700">
+                  Price <span className="text-red-500">*</span>
+                </label>
+                <div className="mt-1 flex rounded-md shadow-sm">
+                  <span className="inline-flex items-center px-3 rounded-l-md border border-r-0 border-gray-300 bg-gray-50 text-gray-500 text-sm">
+                    {currencyCode}
+                  </span>
+                  <input
+                    id="price"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    className="flex-1 block w-full px-3 py-2 rounded-none rounded-r-md border border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
+                    placeholder="0.00"
+                  />
+                </div>
+                <p className="mt-1 text-xs text-gray-500">Price in {currencyCode}</p>
+              </div>
+              <div>
+                <label htmlFor="currencyCode" className="block text-sm font-medium text-gray-700">
+                  Currency Code
+                </label>
+                <select
+                  id="currencyCode"
+                  value={currencyCode}
+                  onChange={(e) => setCurrencyCode(e.target.value)}
+                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
+                >
+                  <option value="USD">USD</option>
+                  <option value="EUR">EUR</option>
+                  <option value="GBP">GBP</option>
+                  <option value="CAD">CAD</option>
+                  <option value="AUD">AUD</option>
+                  <option value="JPY">JPY</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="sku" className="block text-sm font-medium text-gray-700">
+                  SKU <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="sku"
+                  type="text"
+                  required
+                  value={sku}
+                  onChange={(e) => setSku(e.target.value)}
+                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
+                  placeholder="PROD-001"
+                />
+                <p className="mt-1 text-xs text-gray-500">Stock Keeping Unit (unique identifier)</p>
+              </div>
+              {!product && (
+                <div>
+                  <label htmlFor="initialQuantity" className="block text-sm font-medium text-gray-700">
+                    Initial Quantity
+                  </label>
+                  <input
+                    id="initialQuantity"
+                    type="number"
+                    min="0"
+                    value={initialQuantity}
+                    onChange={(e) => setInitialQuantity(e.target.value)}
+                    className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
+                    placeholder="0"
+                  />
+                  <p className="mt-1 text-xs text-gray-500">Initial inventory quantity (default: 0)</p>
+                </div>
+              )}
             </div>
 
             {tenant && (

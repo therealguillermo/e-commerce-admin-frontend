@@ -61,6 +61,9 @@ export interface Product {
   description?: string | null;
   status: 'draft' | 'active' | 'archived';
   mainImageId?: string | null;
+  priceAmountCents: number;
+  currencyCode: string;
+  sku: string;
   createdAt: number;
   updatedAt: number;
   deletedAt?: number | null;
@@ -80,5 +83,53 @@ export interface Image {
 export interface ApiError {
   error: string;
   details?: string;
+}
+
+export interface Address {
+  street: string;
+  city: string;
+  state: string;
+  zip: string;
+  country: string;
+}
+
+export interface Order {
+  id: string;
+  tenantId: string;
+  siteId: string;
+  userId: string | null;
+  orderNumber: string;
+  status: 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'refunded';
+  paymentStatus: 'pending' | 'succeeded' | 'failed' | 'refunded' | 'unpaid';
+  currencyCode: string;
+  subtotalCents: number;
+  taxCents: number;
+  shippingCents: number;
+  discountCents: number;
+  totalCents: number;
+  customerEmail: string;
+  customerName: string;
+  shippingAddress: Address;
+  billingAddress: Address;
+  notes: string | null;
+  stripePaymentIntentId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  cancelledAt: number | null;
+}
+
+export interface OrderItem {
+  id: string;
+  orderId: string;
+  productId: string;
+  productTitle: string;
+  quantity: number;
+  unitPriceCents: number;
+  totalPriceCents: number;
+}
+
+export interface PaymentIntent {
+  id: string;
+  clientSecret: string;
 }
 

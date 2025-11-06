@@ -12,12 +12,14 @@ import ProductForm from '@/features/products/components/ProductForm'
 import DeleteProductDialog from '@/features/products/components/DeleteProductDialog'
 import ImageUpload from '@/components/ImageUpload'
 import ImageDisplay from '@/components/ImageDisplay'
+import OrderTestingSection from '@/features/orders/components/OrderTestingSection'
+import OrdersList from '@/features/orders/components/OrdersList'
 import type { Category, Product } from '@/types/api'
 
 export default function SiteManagement() {
   const { id } = useParams<{ id: string }>()
   const { tenant } = useAuthStore()
-  const [viewMode, setViewMode] = useState<'content' | 'categories' | 'products' | 'images'>('content')
+  const [viewMode, setViewMode] = useState<'content' | 'categories' | 'products' | 'images' | 'orders' | 'testing'>('content')
   const [categoryForm, setCategoryForm] = useState<{ category?: Category; parentId?: string } | null>(null)
   const [deleteCategory, setDeleteCategory] = useState<{ id: string; name: string } | null>(null)
   const [productForm, setProductForm] = useState<{ product?: Product; categoryId?: string } | null>(null)
@@ -165,6 +167,26 @@ export default function SiteManagement() {
             >
               Images
             </button>
+            <button
+              onClick={() => setViewMode('orders')}
+              className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+                viewMode === 'orders'
+                  ? 'bg-indigo-100 text-indigo-700'
+                  : 'text-gray-700 hover:bg-gray-100'
+              }`}
+            >
+              Orders
+            </button>
+            <button
+              onClick={() => setViewMode('testing')}
+              className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+                viewMode === 'testing'
+                  ? 'bg-indigo-100 text-indigo-700'
+                  : 'text-gray-700 hover:bg-gray-100'
+              }`}
+            >
+              Testing
+            </button>
           </div>
         </div>
       </div>
@@ -251,7 +273,11 @@ export default function SiteManagement() {
                                   <div className="flex-1">
                                     <div className="font-medium text-gray-900">{product.title}</div>
                                     <div className="text-sm text-gray-500">
-                                      Slug: <span className="font-mono">{product.slug}</span>
+                                      <span className="font-semibold text-gray-700">
+                                        ${(product.priceAmountCents / 100).toFixed(2)} {product.currencyCode}
+                                      </span>
+                                      <span className="ml-3">SKU: <span className="font-mono">{product.sku}</span></span>
+                                      <span className="ml-3">Slug: <span className="font-mono">{product.slug}</span></span>
                                       <span className="ml-3">
                                         Status: <span className="capitalize">{product.status}</span>
                                       </span>
@@ -393,7 +419,11 @@ export default function SiteManagement() {
                       <div className="flex-1">
                         <div className="font-medium text-gray-900">{product.title}</div>
                         <div className="text-sm text-gray-500">
-                          Slug: <span className="font-mono">{product.slug}</span>
+                          <span className="font-semibold text-gray-700">
+                            ${(product.priceAmountCents / 100).toFixed(2)} {product.currencyCode}
+                          </span>
+                          <span className="ml-3">SKU: <span className="font-mono">{product.sku}</span></span>
+                          <span className="ml-3">Slug: <span className="font-mono">{product.slug}</span></span>
                           <span className="ml-3">Category: {getCategoryName(product.categoryId)}</span>
                           <span className="ml-3">Status: <span className="capitalize">{product.status}</span></span>
                         </div>
@@ -510,6 +540,16 @@ export default function SiteManagement() {
               </div>
             )}
           </div>
+        )}
+
+        {/* Orders View */}
+        {viewMode === 'orders' && id && (
+          <OrdersList siteId={id} />
+        )}
+
+        {/* Testing View */}
+        {viewMode === 'testing' && id && (
+          <OrderTestingSection siteId={id} />
         )}
       </main>
 

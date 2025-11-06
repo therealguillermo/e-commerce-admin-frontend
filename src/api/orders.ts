@@ -1,0 +1,87 @@
+import { apiClient } from './client';
+import type { Order, OrderItem, Address, PaymentIntent } from '@/types/api';
+
+export interface CreateOrderRequest {
+  siteId: string;
+  customerEmail: string;
+  customerName: string;
+  shippingAddress: Address;
+  billingAddress: Address;
+  items: Array<{
+    productId: string;
+    quantity: number;
+  }>;
+  taxCents?: number;
+  shippingCents?: number;
+  discountCents?: number;
+  currencyCode?: string;
+  notes?: string;
+}
+
+export interface CreateOrderResponse {
+  order: Order;
+  paymentIntent?: PaymentIntent;
+}
+
+export interface GetOrderResponse {
+  order: Order;
+  items: OrderItem[];
+}
+
+export interface ListOrdersParams {
+  siteId?: string;
+  status?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ListOrdersResponse {
+  orders: Order[];
+  total: number;
+}
+
+export interface UpdateOrderStatusRequest {
+  status: 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'refunded';
+}
+
+export interface ConfirmPaymentRequest {
+  paymentIntentId: string;
+}
+
+export const ordersApi = {
+  create: async (data: CreateOrderRequest): Promise<CreateOrderResponse> => {
+    return apiClient.post<CreateOrderResponse>('/api/orders', data);
+  },
+
+  get: async (id: string): Promise<GetOrderResponse> => {
+    return apiClient.get<GetOrderResponse>(`/api/orders/${id}`);
+  },
+
+  list: async (params?: ListOrdersParams): Promise<ListOrdersResponse> => {
+    return apiClient.get<ListOrdersResponse>('/api/orders', {
+      params: params as Record<string, string | number | boolean | undefined>,
+    });
+  },
+
+  updateStatus: async (
+    id: string,
+    status: UpdateOrderStatusRequest['status']
+  ): Promise<{ order: Order }> => {
+    return apiClient.put<{ order: Order }>(`/api/orders/${id}/status`, { status });
+  },
+
+  cancel: async (id: string): Promise<{ order: Order; message: string }> => {
+    return apiClient.post<{ order: Order; message: string }>(`/api/orders/${id}/cancel`);
+  },
+
+  confirmPayment: async (
+    id: string,
+    paymentIntentId: string
+  ): Promise<{ order: Order; message: string }> => {
+    return apiClient.post<{ order: Order; message: string }>(
+      `/api/orders/${id}/payments/confirm`,
+      { paymentIntentId }
+    );
+  },
+};
+
