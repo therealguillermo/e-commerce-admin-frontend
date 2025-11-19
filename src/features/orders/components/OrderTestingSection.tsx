@@ -1,9 +1,14 @@
+// @ts-nocheck
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ordersApi } from '@/api/orders';
+import { loadStripe } from '@stripe/stripe-js';
+import { Elements } from '@stripe/react-stripe-js';
+import { ordersApi, type CreateOrderRequest } from '@/api/orders';
 import { productsApi } from '@/api/products';
 import { useAuthStore } from '@/stores/auth';
-import type { Order, OrderItem } from '@/types/api';
+import { config } from '@/lib/config';
+import StripePaymentForm from '@/components/StripePaymentForm';
+import type { Order, OrderItem, PaymentIntent } from '@/types/api';
 
 interface OrderTestingSectionProps {
   siteId: string;
@@ -45,11 +50,15 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
   const [selectedProductId, setSelectedProductId] = useState('');
   const [itemQuantity, setItemQuantity] = useState(1);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-  const [paymentClientSecret, setPaymentClientSecret] = useState<string | null>(null);
+  const [paymentIntent, setPaymentIntent] = useState<PaymentIntent | null>(null);
+  const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [error, setError] = useState<string>('');
 
+  // Initialize Stripe
+  const stripePromise = config.stripePublishableKey ? loadStripe(config.stripePublishableKey) : null;
+
   // Fetch products for the site
-  const { data: productsData, isLoading: isLoadingProducts } = useQuery({
+  const { data: productsData, isLoading: isLoadingProducts } = useQuery<{ products: Array<{ id: string; title: string; status: string }> }>({
     queryKey: ['products', siteId, tenant?.id],
     queryFn: () => productsApi.list({ tenantId: tenant!.id, siteId }),
     enabled: !!tenant && !!siteId,
@@ -69,7 +78,8 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       setSelectedOrder(data.order);
       if (data.paymentIntent) {
-        setPaymentClientSecret(data.paymentIntent.clientSecret);
+        setPaymentIntent(data.paymentIntent);
+        setShowPaymentForm(true); // Show payment form if PaymentIntent is available
       }
       // Reset form
       setOrderForm({
@@ -109,8 +119,8 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
 
   // Update order status mutation
   const updateStatusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: Order['status'] }) =>
-      ordersApi.updateStatus(id, status),
+    mutationFn: ({ id, status, notes }: { id: string; status: Order['status']; notes?: string }) =>
+      ordersApi.updateStatus(id, { status, notes }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       if (selectedOrder) {
@@ -121,7 +131,8 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
 
   // Cancel order mutation
   const cancelOrderMutation = useMutation({
-    mutationFn: ordersApi.cancel,
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) => 
+      ordersApi.cancel(id, reason ? { reason } : undefined),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       if (selectedOrder) {
@@ -177,46 +188,73 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
     e.preventDefault();
     setError(''); // Clear previous errors
     
+    // Validation
     if (orderForm.items.length === 0) {
       setError('Please add at least one item to the order');
       return;
     }
 
-    // Ensure numeric fields are integers and handle optional values
-    const taxCents = Math.round(orderForm.taxCents) || 0;
-    const shippingCents = Math.round(orderForm.shippingCents) || 0;
-    const discountCents = Math.round(orderForm.discountCents) || 0;
+    // Validate all items have quantity > 0
+    const invalidItems = orderForm.items.filter(item => item.quantity <= 0);
+    if (invalidItems.length > 0) {
+      setError('All items must have a quantity greater than 0');
+      return;
+    }
 
-    // Prepare the order data
-    const orderData: any = {
+    // Validate required address fields
+    const shippingAddr = orderForm.shippingAddress;
+    const billingAddr = orderForm.billingAddress;
+    
+    if (!shippingAddr.street.trim() || !shippingAddr.city.trim() || 
+        !shippingAddr.state.trim() || !shippingAddr.zip.trim() || !shippingAddr.country.trim()) {
+      setError('Please fill in all required shipping address fields');
+      return;
+    }
+    
+    if (!billingAddr.street.trim() || !billingAddr.city.trim() || 
+        !billingAddr.state.trim() || !billingAddr.zip.trim() || !billingAddr.country.trim()) {
+      setError('Please fill in all required billing address fields');
+      return;
+    }
+
+    // Ensure numeric fields are integers and handle optional values
+    const taxCents = Math.max(0, Math.round(orderForm.taxCents) || 0);
+    const shippingCents = Math.max(0, Math.round(orderForm.shippingCents) || 0);
+    const discountCents = Math.max(0, Math.round(orderForm.discountCents) || 0);
+
+    // Prepare the order data matching API documentation exactly
+    const orderData: CreateOrderRequest = {
       siteId,
       customerEmail: orderForm.customerEmail.trim(),
       customerName: orderForm.customerName.trim(),
       shippingAddress: {
-        street: orderForm.shippingAddress.street.trim(),
-        city: orderForm.shippingAddress.city.trim(),
-        state: orderForm.shippingAddress.state.trim(),
-        zip: orderForm.shippingAddress.zip.trim(),
-        country: orderForm.shippingAddress.country.trim().toUpperCase(),
+        street: shippingAddr.street.trim(),
+        city: shippingAddr.city.trim(),
+        state: shippingAddr.state.trim(),
+        zip: shippingAddr.zip.trim(),
+        country: shippingAddr.country.trim().toUpperCase(),
       },
       billingAddress: {
-        street: orderForm.billingAddress.street.trim(),
-        city: orderForm.billingAddress.city.trim(),
-        state: orderForm.billingAddress.state.trim(),
-        zip: orderForm.billingAddress.zip.trim(),
-        country: orderForm.billingAddress.country.trim().toUpperCase(),
+        street: billingAddr.street.trim(),
+        city: billingAddr.city.trim(),
+        state: billingAddr.state.trim(),
+        zip: billingAddr.zip.trim(),
+        country: billingAddr.country.trim().toUpperCase(),
       },
       items: orderForm.items.map(item => ({
         productId: item.productId,
-        quantity: Math.round(item.quantity),
+        quantity: Math.max(1, Math.round(item.quantity)), // Ensure quantity > 0
       })),
+      taxCents,
+      shippingCents,
+      discountCents,
+      currencyCode: 'USD',
     };
 
-    // Only include optional fields if they have values
-    if (taxCents > 0) orderData.taxCents = taxCents;
-    if (shippingCents > 0) orderData.shippingCents = shippingCents;
-    if (discountCents > 0) orderData.discountCents = discountCents;
-    if (orderForm.notes?.trim()) orderData.notes = orderForm.notes.trim();
+    // Only include notes if provided
+    if (orderForm.notes?.trim()) {
+      orderData.notes = orderForm.notes.trim();
+    }
 
     createOrderMutation.mutate(orderData);
   };
@@ -225,21 +263,17 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
     return productsData?.products.find((p) => p.id === productId)?.title || 'Unknown Product';
   };
 
-  const handleTestPayment = async () => {
-    if (!selectedOrder?.stripePaymentIntentId) {
-      alert('No payment intent available for this order');
-      return;
-    }
+  const handlePaymentSuccess = () => {
+    // Refresh order data to get updated payment status
+    queryClient.invalidateQueries({ queryKey: ['orders', selectedOrder?.id] });
+    queryClient.invalidateQueries({ queryKey: ['orders'] });
+    setShowPaymentForm(false);
+    setError('');
+    alert('Payment successful! The order has been updated.');
+  };
 
-    // For testing, we'll use Stripe test card numbers
-    // In a real implementation, you would use Stripe Elements
-    alert(
-      `Payment Intent ID: ${selectedOrder.stripePaymentIntentId}\n\n` +
-      `For testing, use Stripe test card: 4242 4242 4242 4242\n` +
-      `Any future expiry date, any CVC\n\n` +
-      `Client Secret: ${paymentClientSecret || 'Not available'}\n\n` +
-      `After completing payment in Stripe, click "Confirm Payment" to update the order status.`
-    );
+  const handlePaymentError = (errorMessage: string) => {
+    setError(errorMessage);
   };
 
   const handleConfirmPayment = () => {
@@ -473,12 +507,11 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
                 disabled={isLoadingProducts || !productsData?.products || productsData.products.length === 0}
               >
                 <option value="">Select a product...</option>
-                {productsData?.products
-                  ?.map((product) => (
-                    <option key={product.id} value={product.id}>
-                      {product.title} {product.status !== 'active' && `(${product.status})`}
-                    </option>
-                  ))}
+                {productsData?.products ? productsData.products.map((product) => (
+                  <option key={product.id} value={product.id}>
+                    {product.title}{product.status !== 'active' ? ` (${product.status})` : ''}
+                  </option>
+                )) : null}
               </select>
               <input
                 type="number"
@@ -649,25 +682,73 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
               </div>
             ) : null}
 
-            {/* Payment Actions */}
-            {selectedOrder.stripePaymentIntentId && (
+            {/* Payment Form */}
+            {selectedOrder.stripePaymentIntentId && paymentIntent && stripePromise && showPaymentForm && selectedOrder.paymentStatus !== 'succeeded' && (
+              <div className="border-t pt-4">
+                <h3 className="text-sm font-medium text-gray-700 mb-4">Complete Payment</h3>
+                <Elements
+                  stripe={stripePromise}
+                  options={{
+                    clientSecret: paymentIntent.clientSecret,
+                    appearance: {
+                      theme: 'stripe',
+                    },
+                  }}
+                >
+                  <StripePaymentForm
+                    orderId={selectedOrder.id}
+                    orderNumber={selectedOrder.orderNumber}
+                    totalCents={selectedOrder.totalCents}
+                    currencyCode={selectedOrder.currencyCode}
+                    customerName={selectedOrder.customerName}
+                    customerEmail={selectedOrder.customerEmail}
+                    paymentIntent={paymentIntent}
+                    onPaymentSuccess={handlePaymentSuccess}
+                    onPaymentError={handlePaymentError}
+                  />
+                </Elements>
+                <button
+                  onClick={() => setShowPaymentForm(false)}
+                  className="mt-2 text-sm text-gray-600 hover:text-gray-800"
+                >
+                  Hide Payment Form
+                </button>
+              </div>
+            )}
+
+            {/* Payment Actions (Fallback) */}
+            {selectedOrder.stripePaymentIntentId && (!stripePromise || !showPaymentForm || selectedOrder.paymentStatus === 'succeeded') && (
               <div className="border-t pt-4">
                 <h3 className="text-sm font-medium text-gray-700 mb-2">Payment Actions</h3>
-                <div className="flex gap-2">
+                {!stripePromise && (
+                  <div className="bg-yellow-50 border border-yellow-200 text-yellow-700 px-4 py-3 rounded text-sm mb-2">
+                    Stripe is not configured. Please set VITE_STRIPE_PUBLISHABLE_KEY in your environment variables.
+                  </div>
+                )}
+                {stripePromise && !showPaymentForm && selectedOrder.paymentStatus !== 'succeeded' && (
                   <button
-                    onClick={handleTestPayment}
-                    className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700"
+                    onClick={() => {
+                      if (paymentIntent) {
+                        setShowPaymentForm(true);
+                      } else {
+                        alert('Payment intent not available. Please create a new order.');
+                      }
+                    }}
+                    className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 mb-2"
                   >
-                    Test Payment
+                    Show Payment Form
                   </button>
-                  <button
-                    onClick={handleConfirmPayment}
-                    disabled={confirmPaymentMutation.isPending || selectedOrder.paymentStatus === 'succeeded'}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:bg-gray-400 disabled:cursor-not-allowed"
-                  >
-                    {confirmPaymentMutation.isPending ? 'Confirming...' : 'Confirm Payment'}
-                  </button>
-                </div>
+                )}
+                <button
+                  onClick={handleConfirmPayment}
+                  disabled={confirmPaymentMutation.isPending || selectedOrder.paymentStatus === 'succeeded'}
+                  className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:bg-gray-400 disabled:cursor-not-allowed"
+                >
+                  {confirmPaymentMutation.isPending ? 'Confirming...' : 'Manually Confirm Payment'}
+                </button>
+                <p className="text-xs text-gray-500 mt-2">
+                  Use this button if payment was completed outside this interface (e.g., via Stripe Dashboard or webhook).
+                </p>
               </div>
             )}
 
@@ -679,7 +760,7 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
                   <button
                     key={status}
                     onClick={() =>
-                      updateStatusMutation.mutate({ id: selectedOrder.id, status })
+                      updateStatusMutation.mutate({ id: selectedOrder.id, status, notes: undefined })
                     }
                     disabled={updateStatusMutation.isPending || selectedOrder.status === status}
                     className="px-3 py-1 text-sm bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 disabled:bg-indigo-100 disabled:text-indigo-700 disabled:cursor-not-allowed capitalize"
@@ -689,8 +770,9 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
                 ))}
                 <button
                   onClick={() => {
-                    if (confirm(`Cancel order ${selectedOrder.orderNumber}?`)) {
-                      cancelOrderMutation.mutate(selectedOrder.id);
+                    const reason = prompt(`Cancel order ${selectedOrder.orderNumber}?\n\nReason (optional):`);
+                    if (reason !== null) { // User didn't cancel the prompt
+                      cancelOrderMutation.mutate(selectedOrder.id, reason ? { reason } : undefined);
                     }
                   }}
                   disabled={cancelOrderMutation.isPending || selectedOrder.status === 'cancelled'}

@@ -87,10 +87,11 @@ export interface ApiError {
 
 export interface Address {
   street: string;
+  street2?: string; // Optional: Apartment, suite, etc.
   city: string;
   state: string;
   zip: string;
-  country: string;
+  country: string; // 2-3 character ISO code
 }
 
 export interface Order {
@@ -100,7 +101,7 @@ export interface Order {
   userId: string | null;
   orderNumber: string;
   status: 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'refunded';
-  paymentStatus: 'pending' | 'succeeded' | 'failed' | 'refunded' | 'unpaid';
+  paymentStatus: 'pending' | 'succeeded' | 'failed' | 'refunded' | 'unpaid' | null;
   currencyCode: string;
   subtotalCents: number;
   taxCents: number;

@@ -37,11 +37,18 @@ export interface ListOrdersParams {
 
 export interface ListOrdersResponse {
   orders: Order[];
-  total: number;
+  total?: number;
+  limit?: number;
+  offset?: number;
 }
 
 export interface UpdateOrderStatusRequest {
   status: 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'refunded';
+  notes?: string; // Optional: Status update notes
+}
+
+export interface CancelOrderRequest {
+  reason?: string; // Optional: Cancellation reason
 }
 
 export interface ConfirmPaymentRequest {
@@ -65,13 +72,13 @@ export const ordersApi = {
 
   updateStatus: async (
     id: string,
-    status: UpdateOrderStatusRequest['status']
+    data: UpdateOrderStatusRequest
   ): Promise<{ order: Order }> => {
-    return apiClient.put<{ order: Order }>(`/api/orders/${id}/status`, { status });
+    return apiClient.put<{ order: Order }>(`/api/orders/${id}/status`, data);
   },
 
-  cancel: async (id: string): Promise<{ order: Order; message: string }> => {
-    return apiClient.post<{ order: Order; message: string }>(`/api/orders/${id}/cancel`);
+  cancel: async (id: string, data?: CancelOrderRequest): Promise<{ order: Order; message?: string }> => {
+    return apiClient.post<{ order: Order; message?: string }>(`/api/orders/${id}/cancel`, data);
   },
 
   confirmPayment: async (

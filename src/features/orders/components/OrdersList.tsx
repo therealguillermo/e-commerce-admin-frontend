@@ -37,8 +37,8 @@ export default function OrdersList({ siteId }: OrdersListProps) {
 
   // Update order status mutation
   const updateStatusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: Order['status'] }) =>
-      ordersApi.updateStatus(id, status),
+    mutationFn: ({ id, status, notes }: { id: string; status: Order['status']; notes?: string }) =>
+      ordersApi.updateStatus(id, { status, notes }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       if (selectedOrder) {
@@ -51,12 +51,27 @@ export default function OrdersList({ siteId }: OrdersListProps) {
 
   // Cancel order mutation
   const cancelOrderMutation = useMutation({
-    mutationFn: ordersApi.cancel,
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) => 
+      ordersApi.cancel(id, reason ? { reason } : undefined),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       if (selectedOrder) {
         queryClient.invalidateQueries({ queryKey: ['orders', selectedOrder.id] });
         setSelectedOrder(null);
+      }
+    },
+  });
+
+  // Confirm payment mutation
+  const confirmPaymentMutation = useMutation({
+    mutationFn: ({ orderId, paymentIntentId }: { orderId: string; paymentIntentId: string }) =>
+      ordersApi.confirmPayment(orderId, paymentIntentId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      if (selectedOrder) {
+        queryClient.invalidateQueries({ queryKey: ['orders', selectedOrder.id] });
+        // Refresh the selected order to show updated payment status
+        queryClient.invalidateQueries({ queryKey: ['orders', selectedOrder.id] });
       }
     },
   });
@@ -407,15 +422,44 @@ export default function OrdersList({ siteId }: OrdersListProps) {
                 </div>
               )}
 
-              {/* Actions */}
+              {/* Payment Actions */}
+              {selectedOrder.stripePaymentIntentId && selectedOrder.paymentStatus !== 'succeeded' && (
+                <div className="border-t pt-4 mb-4">
+                  <h3 className="text-sm font-medium text-gray-700 mb-3">Payment Actions</h3>
+                  <button
+                    onClick={() => {
+                      if (
+                        confirm(
+                          `Confirm payment for order ${selectedOrder.orderNumber}?\n\n` +
+                          `This will mark the payment as succeeded.`
+                        )
+                      ) {
+                        confirmPaymentMutation.mutate({
+                          orderId: selectedOrder.id,
+                          paymentIntentId: selectedOrder.stripePaymentIntentId!,
+                        });
+                      }
+                    }}
+                    disabled={confirmPaymentMutation.isPending || selectedOrder.paymentStatus === 'succeeded'}
+                    className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-sm font-medium"
+                  >
+                    {confirmPaymentMutation.isPending ? 'Confirming...' : 'Confirm Payment'}
+                  </button>
+                  <p className="text-xs text-gray-500 mt-2">
+                    Click this button after the payment has been successfully processed in Stripe to mark the payment as completed.
+                  </p>
+                </div>
+              )}
+
+              {/* Order Status Actions */}
               <div className="border-t pt-4">
-                <h3 className="text-sm font-medium text-gray-700 mb-3">Actions</h3>
+                <h3 className="text-sm font-medium text-gray-700 mb-3">Order Status Actions</h3>
                 <div className="flex gap-2 flex-wrap">
                   {(['pending', 'processing', 'shipped', 'delivered'] as const).map((status) => (
                     <button
                       key={status}
                       onClick={() =>
-                        updateStatusMutation.mutate({ id: selectedOrder.id, status })
+                        updateStatusMutation.mutate({ id: selectedOrder.id, status, notes: undefined })
                       }
                       disabled={updateStatusMutation.isPending || selectedOrder.status === status}
                       className="px-3 py-1 text-sm bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 disabled:bg-indigo-100 disabled:text-indigo-700 disabled:cursor-not-allowed capitalize"
@@ -425,8 +469,9 @@ export default function OrdersList({ siteId }: OrdersListProps) {
                   ))}
                   <button
                     onClick={() => {
-                      if (confirm(`Cancel order ${selectedOrder.orderNumber}?`)) {
-                        cancelOrderMutation.mutate(selectedOrder.id);
+                      const reason = prompt(`Cancel order ${selectedOrder.orderNumber}?\n\nReason (optional):`);
+                      if (reason !== null) { // User didn't cancel the prompt
+                        cancelOrderMutation.mutate({ id: selectedOrder.id, reason: reason || undefined });
                       }
                     }}
                     disabled={

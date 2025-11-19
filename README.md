@@ -29,15 +29,22 @@ npm install
 
 ### 2. Configure Environment
 
-Create `.env.development` (already included):
+Create `.env.development` (or `.env.local`):
 ```env
 VITE_API_BASE_URL=http://localhost:8787
+VITE_STRIPE_PUBLISHABLE_KEY=pk_test_your_stripe_publishable_key_here
 ```
 
 For production, create `.env.production`:
 ```env
 VITE_API_BASE_URL=https://your-workers-url.workers.dev
+VITE_STRIPE_PUBLISHABLE_KEY=pk_live_your_stripe_publishable_key_here
 ```
+
+**Getting Your Stripe Publishable Key:**
+1. Go to [Stripe Dashboard](https://dashboard.stripe.com/test/apikeys)
+2. Copy the **Publishable key** (starts with `pk_test_` for test mode)
+3. Add it to your `.env` file as `VITE_STRIPE_PUBLISHABLE_KEY`
 
 ### 3. Start Development Server
 
@@ -136,6 +143,7 @@ This frontend connects to the backend API located at:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `VITE_API_BASE_URL` | Backend API base URL | `http://localhost:8787` |
+| `VITE_STRIPE_PUBLISHABLE_KEY` | Stripe publishable key for payment processing | (required for payments) |
 
 ## Authentication Flow
 

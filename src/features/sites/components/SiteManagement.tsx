@@ -14,12 +14,13 @@ import ImageUpload from '@/components/ImageUpload'
 import ImageDisplay from '@/components/ImageDisplay'
 import OrderTestingSection from '@/features/orders/components/OrderTestingSection'
 import OrdersList from '@/features/orders/components/OrdersList'
+import Inventory from '@/features/inventory/components/Inventory'
 import type { Category, Product } from '@/types/api'
 
 export default function SiteManagement() {
   const { id } = useParams<{ id: string }>()
   const { tenant } = useAuthStore()
-  const [viewMode, setViewMode] = useState<'content' | 'categories' | 'products' | 'images' | 'orders' | 'testing'>('content')
+  const [viewMode, setViewMode] = useState<'content' | 'categories' | 'products' | 'images' | 'orders' | 'testing' | 'inventory'>('content')
   const [categoryForm, setCategoryForm] = useState<{ category?: Category; parentId?: string } | null>(null)
   const [deleteCategory, setDeleteCategory] = useState<{ id: string; name: string } | null>(null)
   const [productForm, setProductForm] = useState<{ product?: Product; categoryId?: string } | null>(null)
@@ -186,6 +187,16 @@ export default function SiteManagement() {
               }`}
             >
               Testing
+            </button>
+            <button
+              onClick={() => setViewMode('inventory')}
+              className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+                viewMode === 'inventory'
+                  ? 'bg-indigo-100 text-indigo-700'
+                  : 'text-gray-700 hover:bg-gray-100'
+              }`}
+            >
+              Inventory
             </button>
           </div>
         </div>
@@ -550,6 +561,11 @@ export default function SiteManagement() {
         {/* Testing View */}
         {viewMode === 'testing' && id && (
           <OrderTestingSection siteId={id} />
+        )}
+
+        {/* Inventory View */}
+        {viewMode === 'inventory' && id && (
+          <Inventory siteId={id} />
         )}
       </main>
 

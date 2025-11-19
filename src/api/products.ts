@@ -25,6 +25,7 @@ export interface UpdateProductRequest {
   priceAmountCents?: number;
   currencyCode?: string;
   sku?: string;
+  quantity?: number | null; // null means unlimited
 }
 
 export interface GetProductsParams {
