@@ -27,6 +27,7 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
   const [currencyCode, setCurrencyCode] = useState('USD')
   const [sku, setSku] = useState('')
   const [initialQuantity, setInitialQuantity] = useState('0')
+  const [isUnlimited, setIsUnlimited] = useState(false)
   const [error, setError] = useState('')
 
   // Fetch categories for dropdown
@@ -132,7 +133,11 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
       })
     } else {
       // Create
-      const quantityValue = parseInt(initialQuantity) || 0
+      const quantityValue = isUnlimited ? -1 : (parseInt(initialQuantity) || 0)
+      if (!isUnlimited && (isNaN(quantityValue) || quantityValue < 0)) {
+        setError('Quantity must be a non-negative number')
+        return
+      }
       createMutation.mutate({
         siteId,
         slug: slug.trim(),
@@ -144,7 +149,7 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
         priceAmountCents,
         currencyCode: currencyCode || 'USD',
         sku: sku.trim(),
-        initialQuantity: quantityValue >= 0 ? quantityValue : 0,
+        initialQuantity: quantityValue,
       })
     }
   }
@@ -306,19 +311,38 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
               </div>
               {!product && (
                 <div>
-                  <label htmlFor="initialQuantity" className="block text-sm font-medium text-gray-700">
-                    Initial Quantity
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Initial Inventory
                   </label>
-                  <input
-                    id="initialQuantity"
-                    type="number"
-                    min="0"
-                    value={initialQuantity}
-                    onChange={(e) => setInitialQuantity(e.target.value)}
-                    className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
-                    placeholder="0"
-                  />
-                  <p className="mt-1 text-xs text-gray-500">Initial inventory quantity (default: 0)</p>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="isUnlimited"
+                        type="checkbox"
+                        checked={isUnlimited}
+                        onChange={(e) => setIsUnlimited(e.target.checked)}
+                        className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
+                      />
+                      <label htmlFor="isUnlimited" className="text-sm text-gray-700 flex items-center gap-1 cursor-pointer">
+                        <span>Unlimited</span>
+                        <span className="text-indigo-600 font-semibold">(∞)</span>
+                      </label>
+                    </div>
+                    {!isUnlimited && (
+                      <>
+                        <input
+                          id="initialQuantity"
+                          type="number"
+                          min="0"
+                          value={initialQuantity}
+                          onChange={(e) => setInitialQuantity(e.target.value)}
+                          className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
+                          placeholder="0"
+                        />
+                        <p className="text-xs text-gray-500">Initial inventory quantity (default: 0)</p>
+                      </>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

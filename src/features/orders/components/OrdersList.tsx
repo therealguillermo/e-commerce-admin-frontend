@@ -440,7 +440,7 @@ export default function OrdersList({ siteId }: OrdersListProps) {
                         });
                       }
                     }}
-                    disabled={confirmPaymentMutation.isPending || selectedOrder.paymentStatus === 'succeeded'}
+                    disabled={confirmPaymentMutation.isPending}
                     className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-sm font-medium"
                   >
                     {confirmPaymentMutation.isPending ? 'Confirming...' : 'Confirm Payment'}
