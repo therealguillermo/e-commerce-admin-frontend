@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { categoriesApi } from '@/api/categories'
+import { generateSlug } from '@/lib/utils'
 import type { Category } from '@/types/api'
 
 interface CategoryFormProps {
@@ -13,7 +14,6 @@ interface CategoryFormProps {
 
 export default function CategoryForm({ siteId, category, parentId, onSuccess, onCancel }: CategoryFormProps) {
   const queryClient = useQueryClient()
-  const [slug, setSlug] = useState('')
   const [name, setName] = useState('')
   const [selectedParentId, setSelectedParentId] = useState<string>('')
   const [error, setError] = useState('')
@@ -27,7 +27,6 @@ export default function CategoryForm({ siteId, category, parentId, onSuccess, on
   // Load category data if editing
   useEffect(() => {
     if (category) {
-      setSlug(category.slug)
       setName(category.name)
       setSelectedParentId(category.parentId || '')
     } else if (parentId) {
@@ -64,17 +63,19 @@ export default function CategoryForm({ siteId, category, parentId, onSuccess, on
     e.preventDefault()
     setError('')
 
-    if (!slug.trim() || !name.trim()) {
-      setError('Slug and name are required')
+    if (!name.trim()) {
+      setError('Name is required')
       return
     }
 
+    // Generate slug from name
+    const slug = generateSlug(name.trim())
+
     if (category) {
-      // Update
+      // Update - don't change slug, keep it stable
       updateMutation.mutate({
         id: category.id,
         data: {
-          slug: slug.trim(),
           name: name.trim(),
           parentId: selectedParentId || null,
         },
@@ -83,7 +84,7 @@ export default function CategoryForm({ siteId, category, parentId, onSuccess, on
       // Create
       createMutation.mutate({
         siteId,
-        slug: slug.trim(),
+        slug,
         name: name.trim(),
         parentId: selectedParentId || undefined,
       })
@@ -121,22 +122,7 @@ export default function CategoryForm({ siteId, category, parentId, onSuccess, on
                 className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
                 placeholder="Category Name"
               />
-            </div>
-
-            <div>
-              <label htmlFor="slug" className="block text-sm font-medium text-gray-700">
-                Slug <span className="text-red-500">*</span>
-              </label>
-              <input
-                id="slug"
-                type="text"
-                required
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
-                placeholder="category-slug"
-              />
-              <p className="mt-1 text-xs text-gray-500">URL-friendly identifier (e.g., "electronics")</p>
+              <p className="mt-1 text-xs text-gray-500">A URL-friendly slug will be automatically generated from the name</p>
             </div>
 
             <div>

@@ -4,6 +4,7 @@ import { productsApi } from '@/api/products'
 import { categoriesApi } from '@/api/categories'
 import { useAuthStore } from '@/stores/auth'
 import ImageUpload from '@/components/ImageUpload'
+import { generateSlug } from '@/lib/utils'
 import type { Product } from '@/types/api'
 
 interface ProductFormProps {
@@ -17,7 +18,6 @@ interface ProductFormProps {
 export default function ProductForm({ siteId, product, categoryId, onSuccess, onCancel }: ProductFormProps) {
   const queryClient = useQueryClient()
   const { tenant } = useAuthStore()
-  const [slug, setSlug] = useState('')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('')
@@ -39,7 +39,6 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
   // Load product data if editing
   useEffect(() => {
     if (product) {
-      setSlug(product.slug)
       setTitle(product.title)
       setDescription(product.description || '')
       setSelectedCategoryId(product.categoryId)
@@ -92,8 +91,8 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
     e.preventDefault()
     setError('')
 
-    if (!slug.trim() || !title.trim()) {
-      setError('Slug and title are required')
+    if (!title.trim()) {
+      setError('Title is required')
       return
     }
 
@@ -115,12 +114,14 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
 
     const priceAmountCents = Math.round(priceValue * 100)
 
+    // Generate slug from title
+    const slug = generateSlug(title.trim())
+
     if (product) {
-      // Update
+      // Update - don't change slug, keep it stable
       updateMutation.mutate({
         id: product.id,
         data: {
-          slug: slug.trim(),
           title: title.trim(),
           description: description.trim() || null,
           status,
@@ -140,7 +141,7 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
       }
       createMutation.mutate({
         siteId,
-        slug: slug.trim(),
+        slug,
         title: title.trim(),
         description: description.trim() || undefined,
         status,
@@ -182,22 +183,7 @@ export default function ProductForm({ siteId, product, categoryId, onSuccess, on
                 className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
                 placeholder="Product Title"
               />
-            </div>
-
-            <div>
-              <label htmlFor="slug" className="block text-sm font-medium text-gray-700">
-                Slug <span className="text-red-500">*</span>
-              </label>
-              <input
-                id="slug"
-                type="text"
-                required
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
-                placeholder="product-slug"
-              />
-              <p className="mt-1 text-xs text-gray-500">URL-friendly identifier (e.g., "product-name")</p>
+              <p className="mt-1 text-xs text-gray-500">A URL-friendly slug will be automatically generated from the title</p>
             </div>
 
             <div>

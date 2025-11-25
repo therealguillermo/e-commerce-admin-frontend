@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { sitesApi } from '@/api/sites'
+import { generateSlug } from '@/lib/utils'
 
 interface SiteFormProps {
   mode: 'create' | 'edit'
@@ -11,7 +12,6 @@ export default function SiteForm({ mode }: SiteFormProps) {
   const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
   const queryClient = useQueryClient()
-  const [slug, setSlug] = useState('')
   const [title, setTitle] = useState('')
   const [url, setUrl] = useState('')
   const [error, setError] = useState('')
@@ -26,7 +26,6 @@ export default function SiteForm({ mode }: SiteFormProps) {
   // Load site data when editing
   useEffect(() => {
     if (siteData?.site) {
-      setSlug(siteData.site.slug)
       setTitle(siteData.site.title || '')
       setUrl(siteData.site.url || '')
     }
@@ -62,22 +61,20 @@ export default function SiteForm({ mode }: SiteFormProps) {
     e.preventDefault()
     setError('')
 
-    if (!slug.trim()) {
-      setError('Slug is required')
-      return
-    }
+    // Generate slug from title, or use a unique slug if title is empty
+    const slug = generateSlug(title.trim() || 'site')
 
     if (mode === 'create') {
       createMutation.mutate({
-        slug: slug.trim(),
+        slug,
         title: title.trim() || undefined,
         url: url.trim() || undefined,
       })
     } else if (id) {
+      // For updates, we don't change the slug - it should remain stable
       updateMutation.mutate({
         id,
         data: {
-          slug: slug.trim(),
           title: title.trim() || null,
           url: url.trim() || null,
         },
@@ -109,24 +106,6 @@ export default function SiteForm({ mode }: SiteFormProps) {
                 {error}
               </div>
             )}
-
-            <div>
-              <label htmlFor="slug" className="block text-sm font-medium text-gray-700">
-                Slug <span className="text-red-500">*</span>
-              </label>
-              <input
-                id="slug"
-                type="text"
-                required
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
-                placeholder="my-store"
-              />
-              <p className="mt-1 text-xs text-gray-500">
-                URL-friendly identifier (e.g., "my-store"). Must be unique per tenant.
-              </p>
-            </div>
 
             <div>
               <label htmlFor="title" className="block text-sm font-medium text-gray-700">
