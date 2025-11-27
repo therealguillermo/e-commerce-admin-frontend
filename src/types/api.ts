@@ -134,3 +134,92 @@ export interface PaymentIntent {
   clientSecret: string;
 }
 
+// Finance / Stripe Connect types
+
+export interface StripeRequirementStatus {
+  currentlyDue: string[];
+  eventuallyDue: string[];
+  pastDue: string[];
+  pendingVerification: string[];
+}
+
+export interface FinanceBalanceEntry {
+  currency: string;
+  amount: number;
+}
+
+export interface FinanceBalances {
+  available: FinanceBalanceEntry[];
+  pending: FinanceBalanceEntry[];
+  instant?: FinanceBalanceEntry[];
+}
+
+export interface BalanceTransaction {
+  id: string;
+  amount: number;
+  currency: string;
+  type: string;
+  created: number;
+  description?: string | null;
+  net: number;
+  reportingCategory?: string | null;
+  source?: string | null;
+}
+
+export interface PayoutSummary {
+  id: string;
+  amount: number;
+  currency: string;
+  arrivalDate: number;
+  status: string;
+  method: string;
+  description?: string | null;
+  statementDescriptor?: string | null;
+}
+
+export interface FinanceSnapshot {
+  balances: FinanceBalances;
+  payouts: PayoutSummary[];
+  balanceTransactions: BalanceTransaction[];
+  retrievedAt: number;
+}
+
+export interface StripeAccount {
+  id: string;
+  chargesEnabled: boolean;
+  payoutsEnabled: boolean;
+  requirements: StripeRequirementStatus;
+  lastOnboarding?: number | null;
+  financeSnapshot?: FinanceSnapshot | null;
+}
+
+export interface StripeAccountResponse {
+  account: StripeAccount;
+}
+
+export interface FinanceSnapshotResponse {
+  snapshot: FinanceSnapshot;
+}
+
+export interface StripeOnboardingLinkResponse {
+  url: string;
+  state: string;
+  expiresAt: number;
+  returnUrl: string;
+  refreshUrl: string;
+}
+
+export interface CreatePayoutRequest {
+  amount: number;
+  currency: string;
+  method?: string;
+  statementDescriptor?: string;
+  description?: string;
+  metadata?: Record<string, string>;
+}
+
+export interface CreatePayoutResponse {
+  payout: PayoutSummary;
+  snapshot: FinanceSnapshot;
+}
+
