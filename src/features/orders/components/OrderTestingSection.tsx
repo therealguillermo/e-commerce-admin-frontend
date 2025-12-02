@@ -5,9 +5,11 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements } from '@stripe/react-stripe-js';
 import { ordersApi, type CreateOrderRequest } from '@/api/orders';
 import { productsApi } from '@/api/products';
+import { settingsApi } from '@/api/settings';
 import { useAuthStore } from '@/stores/auth';
 import { config } from '@/lib/config';
 import StripePaymentForm from '@/components/StripePaymentForm';
+import { OrderTotals } from '@/components/OrderTotals';
 import type { Order, OrderItem, PaymentIntent } from '@/types/api';
 
 interface OrderTestingSectionProps {
@@ -51,6 +53,7 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
   const [itemQuantity, setItemQuantity] = useState(1);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [paymentIntent, setPaymentIntent] = useState<PaymentIntent | null>(null);
+  const [paymentTotalCents, setPaymentTotalCents] = useState<number>(0);
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [error, setError] = useState<string>('');
 
@@ -64,6 +67,16 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
     enabled: !!tenant && !!siteId,
   });
 
+  // Fetch tax settings to determine tax calculation method
+  const { data: taxSettingsData } = useQuery({
+    queryKey: ['tax-settings', tenant?.id],
+    queryFn: () => settingsApi.getTaxSettings(tenant!.id),
+    enabled: !!tenant?.id,
+  });
+
+  // Use the value from backend, don't guess defaults
+  const taxCalculationMethod = taxSettingsData?.settings?.taxCalculationMethod;
+
   // Fetch order details if selected
   const { data: orderDetails, isLoading: isLoadingOrderDetails } = useQuery({
     queryKey: ['orders', selectedOrder?.id],
@@ -75,8 +88,19 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
   const createOrderMutation = useMutation({
     mutationFn: ordersApi.create,
     onSuccess: (data) => {
+      // Debug: Log order response to help diagnose tax calculation issues
+      console.log('[OrderTestingSection] Order created:', {
+        order: data.order,
+        paymentTotalCents: data.paymentTotalCents,
+        taxCents: data.order.taxCents,
+        shippingState: data.order.shippingAddress?.state,
+        subtotalCents: data.order.subtotalCents,
+        stripeFeeCents: data.order.stripeFeeCents,
+      });
+      
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       setSelectedOrder(data.order);
+      setPaymentTotalCents(data.paymentTotalCents); // Store the final payment amount
       if (data.paymentIntent) {
         setPaymentIntent(data.paymentIntent);
         setShowPaymentForm(true); // Show payment form if PaymentIntent is available
@@ -553,11 +577,37 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
             )}
           </div>
 
+          {/* Tax Method Indicator */}
+          <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 mb-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-gray-700">Tax Calculation Method:</span>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                    taxCalculationMethod === 'stripe_tax'
+                      ? 'bg-indigo-100 text-indigo-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {taxCalculationMethod === 'stripe_tax' ? 'Stripe Tax' : 'Manual Tax'}
+                </span>
+              </div>
+              <span className="text-xs text-gray-500">
+                {taxCalculationMethod === 'stripe_tax'
+                  ? 'Tax calculated automatically by Stripe'
+                  : 'Tax calculated by backend based on state'}
+              </span>
+            </div>
+          </div>
+
           {/* Additional Fees */}
           <div className="grid grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Tax (cents)
+                {taxCalculationMethod === 'stripe_tax' && (
+                  <span className="ml-2 text-xs text-gray-500">(ignored - Stripe calculates)</span>
+                )}
               </label>
               <input
                 type="number"
@@ -566,7 +616,8 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
                 onChange={(e) =>
                   setOrderForm({ ...orderForm, taxCents: parseInt(e.target.value) || 0 })
                 }
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                disabled={taxCalculationMethod === 'stripe_tax'}
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-100 disabled:cursor-not-allowed"
               />
             </div>
             <div>
@@ -651,7 +702,7 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
               <div>
                 <p className="text-sm text-gray-500">Total</p>
                 <p className="font-medium">
-                  ${(selectedOrder.totalCents / 100).toFixed(2)} {selectedOrder.currencyCode}
+                  ${(paymentTotalCents > 0 ? paymentTotalCents : selectedOrder.totalCents / 100).toFixed(2)} {selectedOrder.currencyCode}
                 </p>
               </div>
               <div>
@@ -682,6 +733,15 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
               </div>
             ) : null}
 
+            {/* Order Totals Breakdown */}
+            {selectedOrder && (
+              <OrderTotals
+                order={selectedOrder}
+                paymentTotalCents={paymentTotalCents > 0 ? paymentTotalCents : selectedOrder.totalCents}
+                taxCalculationMethod={taxCalculationMethod}
+              />
+            )}
+
             {/* Payment Form */}
             {selectedOrder.stripePaymentIntentId && paymentIntent && stripePromise && showPaymentForm && selectedOrder.paymentStatus !== 'succeeded' && (
               <div className="border-t pt-4">
@@ -698,7 +758,7 @@ export default function OrderTestingSection({ siteId }: OrderTestingSectionProps
                   <StripePaymentForm
                     orderId={selectedOrder.id}
                     orderNumber={selectedOrder.orderNumber}
-                    totalCents={selectedOrder.totalCents}
+                    totalCents={paymentTotalCents > 0 ? paymentTotalCents : selectedOrder.totalCents}
                     currencyCode={selectedOrder.currencyCode}
                     customerName={selectedOrder.customerName}
                     customerEmail={selectedOrder.customerEmail}

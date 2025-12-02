@@ -66,9 +66,13 @@ class ApiClient {
     const url = this.buildURL(path, params);
 
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
       ...(fetchOptions.headers as Record<string, string> || {}),
     };
+
+    // Only set Content-Type if there's a body
+    if (fetchOptions.body !== undefined && fetchOptions.body !== null) {
+      headers['Content-Type'] = 'application/json';
+    }
 
     // Add auth token if available
     if (accessToken) {

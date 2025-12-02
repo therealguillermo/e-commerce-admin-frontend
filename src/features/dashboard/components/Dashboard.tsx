@@ -37,6 +37,12 @@ export default function Dashboard() {
             <p className="text-sm text-gray-500">{tenant?.name}</p>
           </div>
           <div className="flex items-center gap-4">
+            <Link
+              to="/settings"
+              className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
+            >
+              Settings
+            </Link>
             <span className="text-sm text-gray-700">{user?.email}</span>
             <button
               onClick={handleLogout}

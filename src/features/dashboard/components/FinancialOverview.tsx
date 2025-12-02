@@ -78,7 +78,9 @@ export function FinancialOverview() {
 
   const [payoutAmount, setPayoutAmount] = useState('');
   const [payoutDescription, setPayoutDescription] = useState('');
+  const [payoutMethod, setPayoutMethod] = useState<'standard' | 'instant'>('standard');
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
+  const [onboardingSuccess, setOnboardingSuccess] = useState<string | null>(null);
 
   const accountQuery = useQuery({
     queryKey: ['finance', 'account', tenantId],
@@ -95,22 +97,24 @@ export function FinancialOverview() {
   });
 
   const ensureAccountMutation = useMutation({
-    mutationFn: () => financeApi.ensureAccount(tenantId!),
+    mutationFn: () => financeApi.ensureAccount(tenantId!, {}),
     onSuccess: (data) => {
       queryClient.setQueryData(['finance', 'account', tenantId], data);
     },
   });
 
   const onboardingLinkMutation = useMutation({
-    mutationFn: () => financeApi.createOnboardingLink(tenantId!),
+    mutationFn: (body?: { returnUrl?: string; refreshUrl?: string; collect?: 'eventually_due' | 'currently_due' }) =>
+      financeApi.createOnboardingLink(tenantId!, body),
   });
 
   const payoutMutation = useMutation({
     mutationFn: (payload: CreatePayoutRequest) => financeApi.createPayout(tenantId!, payload),
     onSuccess: (data) => {
-      queryClient.setQueryData(['finance', 'snapshot', tenantId], { snapshot: data.snapshot });
+      queryClient.setQueryData(['finance', 'snapshot', tenantId], { snapshot: data.snapshot, stale: false });
       setPayoutAmount('');
       setPayoutDescription('');
+      setPayoutMethod('standard');
     },
   });
 
@@ -138,7 +142,10 @@ export function FinancialOverview() {
         await ensureAccount();
       }
 
-      const link = await onboardingLinkMutation.mutateAsync();
+      const link = await onboardingLinkMutation.mutateAsync({
+        returnUrl: `${window.location.origin}/finance/onboarding/success`,
+        refreshUrl: `${window.location.origin}/finance/onboarding/retry`,
+      });
       const popup = window.open(
         link.url,
         'stripe-onboarding',
@@ -149,28 +156,97 @@ export function FinancialOverview() {
         throw new Error('Popup blocked. Please enable popups and try again.');
       }
 
-      await new Promise<void>((resolve, reject) => {
+      await new Promise<void>((resolve) => {
         const state = link.state;
+        let messageReceived = false;
+        
+        // Poll for account status as fallback (in case postMessage doesn't work)
+        const pollInterval = window.setInterval(async () => {
+          if (messageReceived) {
+            window.clearInterval(pollInterval);
+            return;
+          }
+          
+          try {
+            const accountData = await financeApi.getAccount(tenantId!, true);
+            const account = accountData.account;
+            
+            // Check if onboarding completed
+            const isComplete =
+              account.detailsSubmitted === true &&
+              account.requirements.currentlyDue.length === 0 &&
+              (account.status === 'active' || account.status === 'limited');
+            
+            if (isComplete && account.status !== 'pending') {
+              // Onboarding appears complete
+              window.clearInterval(pollInterval);
+              window.clearInterval(timer);
+              window.removeEventListener('message', onMessage);
+              popup?.close();
+              
+              queryClient.setQueryData(['finance', 'account', tenantId], accountData);
+              const refreshedFinancials = await financeApi.getFinancials(tenantId!, true);
+              queryClient.setQueryData(['finance', 'snapshot', tenantId], refreshedFinancials);
+              
+              setOnboardingSuccess('Stripe account successfully connected!');
+              setOnboardingError(null);
+              resolve();
+            }
+          } catch (error) {
+            // Ignore polling errors, continue polling
+          }
+        }, 3000); // Poll every 3 seconds
+        
         const timer = window.setInterval(() => {
-          if (popup.closed) {
+          if (popup.closed && !messageReceived) {
             window.clearInterval(timer);
+            window.clearInterval(pollInterval);
             window.removeEventListener('message', onMessage);
-            reject(new Error('Stripe onboarding was closed before completion.'));
+            // Don't reject - let polling handle it, or show a message
+            setOnboardingError('Popup closed. Checking account status...');
+            // Continue polling for a bit to see if status updates
+            setTimeout(() => {
+              window.clearInterval(pollInterval);
+            }, 30000); // Stop polling after 30 seconds
+            resolve(); // Resolve anyway so UI doesn't hang
           }
         }, 500);
 
         const onMessage = async (event: MessageEvent) => {
-          if (event.data?.type !== 'stripe:onboarding:complete') return;
+          if (event.data?.type !== 'stripe-onboarding-complete') return;
           if (event.data.state !== state) return;
 
+          messageReceived = true;
           window.clearInterval(timer);
+          window.clearInterval(pollInterval);
           window.removeEventListener('message', onMessage);
           popup.close();
 
-          await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ['finance', 'account', tenantId] }),
-            queryClient.invalidateQueries({ queryKey: ['finance', 'snapshot', tenantId] }),
-          ]);
+          // ⚠️ CRITICAL: Must use refresh=true to get latest status from Stripe
+          // Explicitly refetch with refresh=true to get the latest status from Stripe
+          const refreshedAccount = await financeApi.getAccount(tenantId!, true);
+          queryClient.setQueryData(['finance', 'account', tenantId], refreshedAccount);
+
+          // Check if onboarding is complete
+          const account = refreshedAccount.account;
+          const isComplete =
+            account.detailsSubmitted === true &&
+            account.requirements.currentlyDue.length === 0 &&
+            (account.status === 'active' || account.status === 'limited');
+
+          if (isComplete) {
+            // Onboarding complete - also refresh financials
+            const refreshedFinancials = await financeApi.getFinancials(tenantId!, true);
+            queryClient.setQueryData(['finance', 'snapshot', tenantId], refreshedFinancials);
+            setOnboardingSuccess('Stripe account successfully connected!');
+            setOnboardingError(null);
+          } else {
+            // Still pending - show warning
+            setOnboardingError(
+              'Onboarding may require additional information. Please check your Stripe account status.'
+            );
+            setOnboardingSuccess(null);
+          }
 
           resolve();
         };
@@ -197,6 +273,7 @@ export function FinancialOverview() {
     await payoutMutation.mutateAsync({
       amount: amountInCents,
       currency,
+      method: payoutMethod,
       description: payoutDescription || undefined,
     });
   };
@@ -208,12 +285,12 @@ export function FinancialOverview() {
   const primaryCurrency =
     latestSnapshot?.balances?.available?.[0]?.currency ||
     latestSnapshot?.balances?.pending?.[0]?.currency ||
-    latestSnapshot?.balances?.instant?.[0]?.currency ||
+    latestSnapshot?.balances?.instantAvailable?.[0]?.currency ||
     'usd';
 
   const availableInPrimary = latestSnapshot ? sumByCurrency(latestSnapshot.balances.available, primaryCurrency) : 0;
   const pendingInPrimary = latestSnapshot ? sumByCurrency(latestSnapshot.balances.pending, primaryCurrency) : 0;
-  const instantInPrimary = latestSnapshot ? sumByCurrency(latestSnapshot.balances.instant ?? [], primaryCurrency) : 0;
+  const instantInPrimary = latestSnapshot ? sumByCurrency(latestSnapshot.balances.instantAvailable ?? [], primaryCurrency) : 0;
 
   const totalForChart = availableInPrimary + pendingInPrimary + instantInPrimary || 1;
 
@@ -248,7 +325,7 @@ export function FinancialOverview() {
   );
 
   const renderTransactionRow = useCallback(
-    (transaction: FinanceSnapshot['balanceTransactions'][number]) => (
+    (transaction: FinanceSnapshot['transactions'][number]) => (
       <tr key={transaction.id}>
         <td className="whitespace-nowrap px-4 py-3 text-sm text-gray-900">{formatDateTime(transaction.created)}</td>
         <td className="px-4 py-3 text-sm text-gray-600 capitalize">{transaction.type}</td>
@@ -304,7 +381,18 @@ export function FinancialOverview() {
 
         {account && (
           <>
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-4">
+              <div className="rounded-lg border p-4">
+                <p className="text-sm font-medium text-gray-500">Account Status</p>
+                <p className={`mt-2 text-lg font-semibold capitalize ${
+                  account.status === 'active' ? 'text-emerald-600' :
+                  account.status === 'pending' ? 'text-amber-600' :
+                  account.status === 'restricted' ? 'text-red-600' :
+                  'text-gray-600'
+                }`}>
+                  {account.status}
+                </p>
+              </div>
               <StatusPill label="Charges" success={account.chargesEnabled} />
               <StatusPill label="Payouts" success={account.payoutsEnabled} />
               <div className="rounded-lg border p-4">
@@ -316,9 +404,12 @@ export function FinancialOverview() {
                 ) : (
                   <p className="mt-2 text-sm text-emerald-600">No outstanding requirements</p>
                 )}
+                {account.requirements.disabledReason && (
+                  <p className="mt-2 text-xs text-red-600">{account.requirements.disabledReason}</p>
+                )}
                 {account.lastOnboarding && (
                   <p className="mt-2 text-xs text-gray-500">
-                    Last onboarding: {formatDateTime(account.lastOnboarding)}
+                    Last onboarding: {formatDateTime(account.lastOnboarding.createdAt)}
                   </p>
                 )}
               </div>
@@ -334,7 +425,10 @@ export function FinancialOverview() {
                         {currencyFormatter(availableInPrimary + pendingInPrimary + instantInPrimary, primaryCurrency)}
                       </p>
                       <p className="text-xs text-gray-500">
-                        Last updated {formatDateTime(latestSnapshot.retrievedAt)}
+                        Last updated {formatDateTime(latestSnapshot.fetchedAt)}
+                        {snapshotQuery.data?.stale && (
+                          <span className="ml-2 text-amber-600">(stale data)</span>
+                        )}
                       </p>
                     </div>
                     <Wallet className="h-10 w-10 text-indigo-500" />
@@ -428,14 +522,14 @@ export function FinancialOverview() {
                       </div>
                       <RefreshCw className="h-5 w-5 text-gray-400" />
                     </div>
-                    {latestSnapshot.balanceTransactions.length === 0 ? (
+                    {latestSnapshot.transactions.length === 0 ? (
                       <EmptyState title="No transactions yet" description="Activity will populate as orders settle." />
                     ) : (
                       <div className="mt-4 rounded-md border border-gray-100">
                         <div className="max-h-64 overflow-y-auto">
                           <table className="min-w-full divide-y divide-gray-100">
                             <tbody className="divide-y divide-gray-100">
-                              {latestSnapshot.balanceTransactions.map((transaction) =>
+                              {latestSnapshot.transactions.map((transaction) =>
                                 renderTransactionRow(transaction)
                               )}
                             </tbody>
@@ -462,7 +556,7 @@ export function FinancialOverview() {
                       {payoutMutation.isPending ? 'Submitting...' : 'Withdraw funds now'}
                     </button>
                   </div>
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  <div className="mt-4 grid gap-4 md:grid-cols-3">
                     <div>
                       <label htmlFor="payout-amount" className="text-xs font-medium text-gray-600">
                         Amount to withdraw ({primaryCurrency.toUpperCase()})
@@ -480,6 +574,20 @@ export function FinancialOverview() {
                       <p className="mt-1 text-xs text-gray-500">
                         Available: {currencyFormatter(availableInPrimary, primaryCurrency)}
                       </p>
+                    </div>
+                    <div>
+                      <label htmlFor="payout-method" className="text-xs font-medium text-gray-600">
+                        Payout method
+                      </label>
+                      <select
+                        id="payout-method"
+                        value={payoutMethod}
+                        onChange={(event) => setPayoutMethod(event.target.value as 'standard' | 'instant')}
+                        className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      >
+                        <option value="standard">Standard (2-7 business days)</option>
+                        <option value="instant">Instant (same day, higher fee)</option>
+                      </select>
                     </div>
                     <div>
                       <label htmlFor="payout-description" className="text-xs font-medium text-gray-600">
@@ -512,7 +620,30 @@ export function FinancialOverview() {
           </>
         )}
 
-        {onboardingError && <p className="text-sm text-red-600">{onboardingError}</p>}
+        {onboardingSuccess && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+              <div>
+                <p className="text-sm font-medium text-emerald-800">{onboardingSuccess}</p>
+                <p className="mt-1 text-xs text-emerald-700">
+                  Your Stripe account is now connected and ready to accept payments.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+        {onboardingError && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="h-5 w-5 text-amber-500" />
+              <div>
+                <p className="text-sm font-medium text-amber-800">Onboarding Status</p>
+                <p className="mt-1 text-sm text-amber-700">{onboardingError}</p>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

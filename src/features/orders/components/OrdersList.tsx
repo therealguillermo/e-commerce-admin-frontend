@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ordersApi } from '@/api/orders';
+import { settingsApi } from '@/api/settings';
+import { OrderTotals } from '@/components/OrderTotals';
+import { useAuthStore } from '@/stores/auth';
 import type { Order, OrderItem } from '@/types/api';
 import { format } from 'date-fns';
 
@@ -10,9 +13,20 @@ interface OrdersListProps {
 
 export default function OrdersList({ siteId }: OrdersListProps) {
   const queryClient = useQueryClient();
+  const { tenant } = useAuthStore();
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [limit] = useState(50);
+
+  // Fetch tax settings to determine tax calculation method
+  const { data: taxSettingsData } = useQuery({
+    queryKey: ['tax-settings', tenant?.id],
+    queryFn: () => settingsApi.getTaxSettings(tenant!.id),
+    enabled: !!tenant?.id,
+  });
+
+  // Use the value from backend, don't guess defaults
+  const taxCalculationMethod = taxSettingsData?.settings?.taxCalculationMethod;
   const [offset, setOffset] = useState(0);
 
   // Fetch orders
@@ -205,7 +219,7 @@ export default function OrdersList({ siteId }: OrdersListProps) {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="text-sm font-medium text-gray-900">
-                        ${(order.totalCents / 100).toFixed(2)} {order.currencyCode}
+                        ${((order.totalCents + (order.stripeFeeCents || 0)) / 100).toFixed(2)} {order.currencyCode}
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
@@ -310,7 +324,7 @@ export default function OrdersList({ siteId }: OrdersListProps) {
                 <div className="bg-gray-50 p-4 rounded-lg">
                   <p className="text-sm text-gray-500">Total</p>
                   <p className="font-medium text-lg mt-1">
-                    ${(selectedOrder.totalCents / 100).toFixed(2)} {selectedOrder.currencyCode}
+                    ${((selectedOrder.totalCents + (selectedOrder.stripeFeeCents || 0)) / 100).toFixed(2)} {selectedOrder.currencyCode}
                   </p>
                 </div>
                 <div className="bg-gray-50 p-4 rounded-lg">
@@ -346,44 +360,11 @@ export default function OrdersList({ siteId }: OrdersListProps) {
 
               {/* Order Totals */}
               <div className="mb-6">
-                <div className="border-t border-gray-200 pt-4 space-y-2">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-gray-500">Subtotal</span>
-                    <span className="text-gray-900">
-                      ${(selectedOrder.subtotalCents / 100).toFixed(2)}
-                    </span>
-                  </div>
-                  {selectedOrder.taxCents > 0 && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-500">Tax</span>
-                      <span className="text-gray-900">
-                        ${(selectedOrder.taxCents / 100).toFixed(2)}
-                      </span>
-                    </div>
-                  )}
-                  {selectedOrder.shippingCents > 0 && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-500">Shipping</span>
-                      <span className="text-gray-900">
-                        ${(selectedOrder.shippingCents / 100).toFixed(2)}
-                      </span>
-                    </div>
-                  )}
-                  {selectedOrder.discountCents > 0 && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-500">Discount</span>
-                      <span className="text-gray-900">
-                        -${(selectedOrder.discountCents / 100).toFixed(2)}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex justify-between text-base font-semibold border-t border-gray-200 pt-2">
-                    <span>Total</span>
-                    <span>
-                      ${(selectedOrder.totalCents / 100).toFixed(2)} {selectedOrder.currencyCode}
-                    </span>
-                  </div>
-                </div>
+                <OrderTotals
+                  order={selectedOrder}
+                  paymentTotalCents={selectedOrder.totalCents + (selectedOrder.stripeFeeCents || 0)}
+                  taxCalculationMethod={taxCalculationMethod}
+                />
               </div>
 
               {/* Addresses */}

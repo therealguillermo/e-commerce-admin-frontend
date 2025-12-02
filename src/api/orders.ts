@@ -20,6 +20,7 @@ export interface CreateOrderRequest {
 
 export interface CreateOrderResponse {
   order: Order;
+  paymentTotalCents: number; // Final payment amount (totalCents + stripeFeeCents if customer pays)
   paymentIntent?: PaymentIntent;
 }
 

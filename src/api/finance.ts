@@ -1,5 +1,7 @@
 import { apiClient } from '@/api/client';
 import type {
+  CreateAccountRequest,
+  CreateOnboardingLinkRequest,
   CreatePayoutRequest,
   CreatePayoutResponse,
   FinanceSnapshotResponse,
@@ -8,8 +10,8 @@ import type {
 } from '@/types/api';
 
 export const financeApi = {
-  ensureAccount: (tenantId: string) =>
-    apiClient.post<StripeAccountResponse>(`/api/finance/tenants/${tenantId}/account`),
+  ensureAccount: (tenantId: string, body?: CreateAccountRequest) =>
+    apiClient.post<StripeAccountResponse>(`/api/finance/tenants/${tenantId}/account`, body),
 
   getAccount: (tenantId: string, refresh?: boolean) =>
     apiClient.get<StripeAccountResponse>(`/api/finance/tenants/${tenantId}/account`, {
@@ -21,9 +23,10 @@ export const financeApi = {
       params: { forceRefresh },
     }),
 
-  createOnboardingLink: (tenantId: string) =>
+  createOnboardingLink: (tenantId: string, body?: CreateOnboardingLinkRequest) =>
     apiClient.post<StripeOnboardingLinkResponse>(
-      `/api/finance/tenants/${tenantId}/account/onboarding-link`
+      `/api/finance/tenants/${tenantId}/account/onboarding-link`,
+      body
     ),
 
   createPayout: (tenantId: string, payload: CreatePayoutRequest) =>

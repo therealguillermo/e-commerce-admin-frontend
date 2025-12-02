@@ -107,7 +107,8 @@ export interface Order {
   taxCents: number;
   shippingCents: number;
   discountCents: number;
-  totalCents: number;
+  totalCents: number; // Order total BEFORE Stripe fee (subtotal + tax + shipping - discount)
+  stripeFeeCents: number | null; // Stripe fee if customer pays, null if tenant absorbs
   customerEmail: string;
   customerName: string;
   shippingAddress: Address;
@@ -138,9 +139,8 @@ export interface PaymentIntent {
 
 export interface StripeRequirementStatus {
   currentlyDue: string[];
-  eventuallyDue: string[];
-  pastDue: string[];
-  pendingVerification: string[];
+  disabledReason: string | null;
+  dueBy: number | null;
 }
 
 export interface FinanceBalanceEntry {
@@ -149,9 +149,9 @@ export interface FinanceBalanceEntry {
 }
 
 export interface FinanceBalances {
-  available: FinanceBalanceEntry[];
   pending: FinanceBalanceEntry[];
-  instant?: FinanceBalanceEntry[];
+  available: FinanceBalanceEntry[];
+  instantAvailable: FinanceBalanceEntry[];
 }
 
 export interface BalanceTransaction {
@@ -160,37 +160,50 @@ export interface BalanceTransaction {
   currency: string;
   type: string;
   created: number;
-  description?: string | null;
-  net: number;
-  reportingCategory?: string | null;
-  source?: string | null;
+  description: string | null;
+  fee: number | null;
+  net: number | null;
 }
 
 export interface PayoutSummary {
   id: string;
   amount: number;
   currency: string;
-  arrivalDate: number;
   status: string;
-  method: string;
-  description?: string | null;
-  statementDescriptor?: string | null;
+  arrivalDate: number;
+  created: number;
+  method: 'standard' | 'instant' | null;
+  description: string | null;
+  statementDescriptor: string | null;
 }
 
 export interface FinanceSnapshot {
+  fetchedAt: number;
   balances: FinanceBalances;
   payouts: PayoutSummary[];
-  balanceTransactions: BalanceTransaction[];
-  retrievedAt: number;
+  transactions: BalanceTransaction[];
+}
+
+export interface StripeAccountLastOnboarding {
+  url: string;
+  createdAt: number;
 }
 
 export interface StripeAccount {
   id: string;
+  tenantId: string;
+  stripeAccountId: string;
+  status: 'pending' | 'active' | 'limited' | 'restricted' | 'review';
   chargesEnabled: boolean;
   payoutsEnabled: boolean;
+  detailsSubmitted: boolean;
+  capabilities: Record<string, string>;
   requirements: StripeRequirementStatus;
-  lastOnboarding?: number | null;
-  financeSnapshot?: FinanceSnapshot | null;
+  lastOnboarding: StripeAccountLastOnboarding | null;
+  snapshotUpdatedAt: number | null;
+  financeSnapshot: FinanceSnapshot | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface StripeAccountResponse {
@@ -199,20 +212,36 @@ export interface StripeAccountResponse {
 
 export interface FinanceSnapshotResponse {
   snapshot: FinanceSnapshot;
+  stale: boolean;
 }
 
 export interface StripeOnboardingLinkResponse {
   url: string;
-  state: string;
   expiresAt: number;
+  state: string;
   returnUrl: string;
   refreshUrl: string;
+}
+
+export interface CreateAccountRequest {
+  email?: string;
+  country?: string;
+  businessType?: 'individual' | 'company';
+  defaultCurrency?: string;
+  metadata?: Record<string, string>;
+  tosAcceptanceIp?: string;
+}
+
+export interface CreateOnboardingLinkRequest {
+  returnUrl?: string;
+  refreshUrl?: string;
+  collect?: 'eventually_due' | 'currently_due';
 }
 
 export interface CreatePayoutRequest {
   amount: number;
   currency: string;
-  method?: string;
+  method?: 'standard' | 'instant';
   statementDescriptor?: string;
   description?: string;
   metadata?: Record<string, string>;
@@ -221,5 +250,44 @@ export interface CreatePayoutRequest {
 export interface CreatePayoutResponse {
   payout: PayoutSummary;
   snapshot: FinanceSnapshot;
+}
+
+// Tax & Payment Settings types
+
+export type TaxCalculationMethod = 'manual' | 'stripe_tax';
+export type StripeFeeHandling = 'tenant_absorbs' | 'customer_pays';
+
+export interface TenantTaxSettings {
+  id: string;
+  tenantId: string;
+  enabledStates: string[]; // Array of 2-letter state codes
+  taxCalculationMethod: TaxCalculationMethod;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TenantPaymentSettings {
+  id: string;
+  tenantId: string;
+  stripeFeeHandling: StripeFeeHandling;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TaxSettingsResponse {
+  settings: TenantTaxSettings;
+}
+
+export interface PaymentSettingsResponse {
+  settings: TenantPaymentSettings;
+}
+
+export interface UpdateTaxSettingsRequest {
+  enabledStates?: string[];
+  taxCalculationMethod?: TaxCalculationMethod;
+}
+
+export interface UpdatePaymentSettingsRequest {
+  stripeFeeHandling: StripeFeeHandling;
 }
 
