@@ -80,6 +80,15 @@ export interface Image {
   createdAt: number;
 }
 
+export interface Showcase {
+  id: string;
+  tenantId: string;
+  siteId: string;
+  imageIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface ApiError {
   error: string;
   details?: string;

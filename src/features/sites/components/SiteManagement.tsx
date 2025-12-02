@@ -5,11 +5,13 @@ import { sitesApi } from '@/api/sites'
 import { categoriesApi } from '@/api/categories'
 import { productsApi } from '@/api/products'
 import { imagesApi } from '@/api/images'
+import { showcasesApi } from '@/api/showcases'
 import { useAuthStore } from '@/stores/auth'
 import CategoryForm from '@/features/categories/components/CategoryForm'
 import DeleteCategoryDialog from '@/features/categories/components/DeleteCategoryDialog'
 import ProductForm from '@/features/products/components/ProductForm'
 import DeleteProductDialog from '@/features/products/components/DeleteProductDialog'
+import ShowcaseForm from '@/features/showcases/components/ShowcaseForm'
 import ImageUpload from '@/components/ImageUpload'
 import ImageDisplay from '@/components/ImageDisplay'
 import OrderTestingSection from '@/features/orders/components/OrderTestingSection'
@@ -20,11 +22,12 @@ import type { Category, Product } from '@/types/api'
 export default function SiteManagement() {
   const { id } = useParams<{ id: string }>()
   const { tenant } = useAuthStore()
-  const [viewMode, setViewMode] = useState<'content' | 'categories' | 'products' | 'images' | 'orders' | 'testing' | 'inventory'>('content')
+  const [viewMode, setViewMode] = useState<'content' | 'categories' | 'products' | 'showcase' | 'images' | 'orders' | 'testing' | 'inventory'>('content')
   const [categoryForm, setCategoryForm] = useState<{ category?: Category; parentId?: string } | null>(null)
   const [deleteCategory, setDeleteCategory] = useState<{ id: string; name: string } | null>(null)
   const [productForm, setProductForm] = useState<{ product?: Product; categoryId?: string } | null>(null)
   const [deleteProduct, setDeleteProduct] = useState<{ id: string; name: string } | null>(null)
+  const [showShowcaseForm, setShowShowcaseForm] = useState(false)
   const [showImageUpload, setShowImageUpload] = useState(false)
 
   const { data: siteData, isLoading: isLoadingSite, error: siteError } = useQuery({
@@ -49,6 +52,22 @@ export default function SiteManagement() {
     queryKey: ['images', id, tenant?.id],
     queryFn: () => imagesApi.list({ tenantId: tenant!.id, siteId: id! }),
     enabled: !!id && !!tenant && viewMode === 'images',
+  })
+
+  const { data: showcaseData, isLoading: isLoadingShowcase } = useQuery({
+    queryKey: ['showcases', id],
+    queryFn: () => showcasesApi.getBySiteId(id!),
+    enabled: !!id && (viewMode === 'content' || viewMode === 'showcase'),
+    retry: false, // Don't retry on 404
+  })
+
+  const showcase = showcaseData?.showcase
+
+  // Fetch showcase images
+  const { data: showcaseImagesData } = useQuery({
+    queryKey: ['images', id, tenant?.id, 'showcase'],
+    queryFn: () => imagesApi.list({ tenantId: tenant!.id, siteId: id! }),
+    enabled: !!id && !!tenant && !!showcase && showcase.imageIds.length > 0 && (viewMode === 'content' || viewMode === 'showcase'),
   })
 
   if (isLoadingSite) {
@@ -159,6 +178,16 @@ export default function SiteManagement() {
               Products Only
             </button>
             <button
+              onClick={() => setViewMode('showcase')}
+              className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
+                viewMode === 'showcase'
+                  ? 'bg-indigo-100 text-indigo-700'
+                  : 'text-gray-700 hover:bg-gray-100'
+              }`}
+            >
+              Showcase
+            </button>
+            <button
               onClick={() => setViewMode('images')}
               className={`px-4 py-2 text-sm font-medium rounded-md transition-colors ${
                 viewMode === 'images'
@@ -204,7 +233,7 @@ export default function SiteManagement() {
 
       {/* Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Content View: Categories with Products */}
+        {/* Content View: Categories with Products and Showcase */}
         {viewMode === 'content' && (
           <div className="space-y-6">
             <div className="flex justify-between items-center">
@@ -222,8 +251,81 @@ export default function SiteManagement() {
                 >
                   Create Product
                 </button>
+                <button
+                  onClick={() => setShowShowcaseForm(true)}
+                  className="px-4 py-2 text-sm font-medium text-indigo-600 border border-indigo-600 rounded-md hover:bg-indigo-50"
+                >
+                  {showcase ? 'Manage Showcase' : 'Create Showcase'}
+                </button>
               </div>
             </div>
+
+            {/* Showcase Section */}
+            {isLoadingShowcase ? (
+              <div className="bg-white rounded-lg shadow p-4 text-center text-gray-500">
+                Loading showcase...
+              </div>
+            ) : showcase ? (
+              <div className="bg-white rounded-lg shadow">
+                <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+                  <div>
+                    <h3 className="text-lg font-medium text-gray-900">Showcase</h3>
+                    <p className="text-sm text-gray-500 mt-1">
+                      {showcase.imageIds.length} image{showcase.imageIds.length !== 1 ? 's' : ''}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setShowShowcaseForm(true)}
+                    className="px-3 py-1 text-sm font-medium text-gray-700 hover:text-gray-900"
+                  >
+                    Edit
+                  </button>
+                </div>
+                {showcase.imageIds.length > 0 ? (
+                  <div className="px-6 py-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                      {showcase.imageIds.slice(0, 6).map((imageId) => (
+                        <div
+                          key={imageId}
+                          className="aspect-square bg-gray-100 rounded-lg overflow-hidden"
+                        >
+                          <ImageDisplay
+                            imageId={imageId}
+                            alt="Showcase image"
+                            size="full"
+                            className="w-full h-full"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    {showcase.imageIds.length > 6 && (
+                      <p className="text-sm text-gray-500 mt-2">
+                        + {showcase.imageIds.length - 6} more image{showcase.imageIds.length - 6 !== 1 ? 's' : ''}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="px-6 py-4 text-sm text-gray-500">
+                    No images in showcase yet.
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="bg-white rounded-lg shadow p-4">
+                <div className="flex justify-between items-center">
+                  <div>
+                    <h3 className="text-lg font-medium text-gray-900">Showcase</h3>
+                    <p className="text-sm text-gray-500 mt-1">No showcase created yet</p>
+                  </div>
+                  <button
+                    onClick={() => setShowShowcaseForm(true)}
+                    className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700"
+                  >
+                    Create Showcase
+                  </button>
+                </div>
+              </div>
+            )}
 
             {isLoadingCategories || isLoadingProducts ? (
               <div className="bg-white rounded-lg shadow p-8 text-center text-gray-500">
@@ -567,6 +669,70 @@ export default function SiteManagement() {
         {viewMode === 'inventory' && id && (
           <Inventory siteId={id} />
         )}
+
+        {/* Showcase View */}
+        {viewMode === 'showcase' && (
+          <div className="space-y-6">
+            <div className="flex justify-between items-center">
+              <h2 className="text-lg font-medium text-gray-900">Showcase</h2>
+              <button
+                onClick={() => setShowShowcaseForm(true)}
+                className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700"
+              >
+                {showcase ? 'Manage Showcase' : 'Create Showcase'}
+              </button>
+            </div>
+
+            {isLoadingShowcase ? (
+              <div className="bg-white rounded-lg shadow p-8 text-center text-gray-500">
+                Loading showcase...
+              </div>
+            ) : showcase ? (
+              <div className="bg-white rounded-lg shadow p-6">
+                {showcase.imageIds.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                    {showcase.imageIds.map((imageId) => {
+                      const image = showcaseImagesData?.images.find(img => img.id === imageId)
+                      return (
+                        <div
+                          key={imageId}
+                          className="bg-gray-100 rounded-lg overflow-hidden aspect-square"
+                        >
+                          <ImageDisplay
+                            imageId={imageId}
+                            alt={image?.name || 'Showcase image'}
+                            size="full"
+                            className="w-full h-full"
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-center text-gray-500 py-8">
+                    <p className="mb-4">No images in showcase yet.</p>
+                    <button
+                      onClick={() => setShowShowcaseForm(true)}
+                      className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700"
+                    >
+                      Add Images
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="bg-white rounded-lg shadow p-8 text-center">
+                <p className="text-gray-500 mb-4">No showcase created yet. Create your showcase to get started!</p>
+                <button
+                  onClick={() => setShowShowcaseForm(true)}
+                  className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700"
+                >
+                  Create Showcase
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </main>
 
       {/* Category Form Modal */}
@@ -609,6 +775,15 @@ export default function SiteManagement() {
           productName={deleteProduct.name}
           onClose={() => setDeleteProduct(null)}
           onSuccess={() => setDeleteProduct(null)}
+        />
+      )}
+
+      {/* Showcase Form Modal */}
+      {showShowcaseForm && id && (
+        <ShowcaseForm
+          siteId={id}
+          onSuccess={() => setShowShowcaseForm(false)}
+          onCancel={() => setShowShowcaseForm(false)}
         />
       )}
     </div>
