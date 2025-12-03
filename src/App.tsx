@@ -8,6 +8,7 @@ import Dashboard from './features/dashboard/components/Dashboard'
 import SiteForm from './features/sites/components/SiteForm'
 import SiteManagement from './features/sites/components/SiteManagement'
 import { SettingsPage } from './features/settings/components/SettingsPage'
+import WebBuilder from './features/builder/components/WebBuilder'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, accessToken, setAuth, logout } = useAuthStore()
@@ -92,6 +93,14 @@ function App() {
           element={
             <ProtectedRoute>
               <SettingsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/builder"
+          element={
+            <ProtectedRoute>
+              <WebBuilder />
             </ProtectedRoute>
           }
         />
